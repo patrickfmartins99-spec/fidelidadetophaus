@@ -97,7 +97,7 @@ function clienteMinimo(cpf, cliente) {
 
 async function enfileirarAviso(db, unidade, cliente) {
   const quantidade = Number(cliente.almocos || 0);
-  if (quantidade <= 0 || quantidade > 10 || !cliente.telefone) return;
+  if (quantidade <= 0 || !cliente.telefone) return false;
   const primeiroNome = String(cliente.nome || '').trim().split(/\s+/)[0] || 'Cliente';
   let texto;
   let tipo;
@@ -106,6 +106,9 @@ async function enfileirarAviso(db, unidade, cliente) {
     texto = String(snap.val() || 'Parabéns [Nome]! Você completou 10 almoços. Na sua próxima visita você poderá utilizar um desconto de R$ 50,00.')
       .replace(/\[Nome\]/g, primeiroNome).replace(/\[Acumulados\]/g, quantidade);
     tipo = 'premio';
+  } else if (quantidade > 10) {
+    texto = `Oi, *${primeiroNome}*! Que bom receber você hoje 😊\nSeu almoço já foi registrado no Top Haus Fidelidade. Você soma *${quantidade} almoços acumulados* e seu desconto de *R$ 50* continua disponível para uma próxima visita. Seu saldo fica guardado enquanto você continua acumulando.\nAté logo! 🍽️`;
+    tipo = 'acumulo';
   } else {
     const faltam = 10 - quantidade;
     const progresso = faltam === 1 ? 'Falta *1 almoço*' : `Faltam *${faltam} almoços*`;
@@ -124,6 +127,7 @@ async function enfileirarAviso(db, unidade, cliente) {
     tipo,
     dedupeKey: `${unidade}|totem|${tipo}|${cliente.cpf}|${hojeISO()}`
   });
+  return true;
 }
 
 async function consultar(db, unidade, cpf) {
@@ -154,8 +158,10 @@ async function cadastrar(db, unidade, cpf, dados) {
     return gravado;
   });
   if (!resultado.committed) throw Object.assign(new Error('Cliente já cadastrado.'), { status: 409, codigo: 'cliente_existente' });
-  await enfileirarAviso(db, unidade, gravado);
-  return clienteMinimo(cpf, gravado);
+  let avisoEnfileirado = false;
+  try { avisoEnfileirado = await enfileirarAviso(db, unidade, gravado); }
+  catch (erro) { console.error('Cadastro salvo, mas falhou o aviso do totem:', erro.message); }
+  return { ...clienteMinimo(cpf, gravado), avisoEnfileirado };
 }
 
 // Uma transação pode receber null antes de o SDK conhecer o estado remoto.
@@ -204,8 +210,10 @@ export async function acumular(db, unidade, cpf) {
     throw Object.assign(new Error(codigo === 'ja_registrado' ? 'Almoço já registrado hoje.' : 'Cliente não encontrado.'), { status: codigo === 'ja_registrado' ? 409 : 404, codigo });
   }
   const cliente = resultado.snapshot.val();
-  await enfileirarAviso(db, unidade, cliente);
-  return clienteMinimo(cpf, cliente);
+  let avisoEnfileirado = false;
+  try { avisoEnfileirado = await enfileirarAviso(db, unidade, cliente); }
+  catch (erro) { console.error('Almoço salvo, mas falhou o aviso do totem:', erro.message); }
+  return { ...clienteMinimo(cpf, cliente), avisoEnfileirado };
 }
 
 async function verificarServico(db, unidade) {

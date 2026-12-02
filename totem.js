@@ -402,6 +402,7 @@ window.totemSalvarCadastro = async (e) => {
         } else {
             window.totemMostrarMensagem('cadastro_sucesso');
         }
+        if(resposta.cliente.avisoEnfileirado === false) window.mostrarToast('Cadastro salvo. Aviso pelo WhatsApp indisponível; informe a equipe.', 'erro');
     } catch (erro) {
         window.mostrarToast(erro.codigo === 'cliente_existente' ? 'CPF já cadastrado. Volte e tente novamente.' : erro.message, 'erro');
     } finally {
@@ -438,6 +439,7 @@ window.totemExecutarAcumulo = async () => {
         } else {
             window.totemMostrarMensagem('sucesso_acumulo');
         }
+        if(resposta.cliente.avisoEnfileirado === false) window.mostrarToast('Almoço salvo. Aviso pelo WhatsApp indisponível; informe a equipe.', 'erro');
     } catch (erro) {
         if (erro.codigo === 'ja_registrado') window.totemMostrarMensagem('ja_registrado');
         else window.mostrarToast(erro.message, 'erro');
@@ -505,7 +507,7 @@ window.totemMostrarMensagem = (tipo) => {
         if (faltam > 0) {
             msgExtra = `Faltam apenas ${faltam} para ganhar seu desconto de R$ 50,00.`;
         } else {
-            msgExtra = 'Você já acumulou 10 almoços e ganhou seu desconto!';
+            msgExtra = 'Seu desconto de R$ 50,00 continua disponível para uma próxima visita.';
         }
         te.innerHTML = `Você já acumulou <strong>${almoços}</strong> almoço(s). ${msgExtra}`;
         tempo = 8000;
