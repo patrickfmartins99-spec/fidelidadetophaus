@@ -199,13 +199,6 @@ window.processarConfirmacao = (c) => {
     if(btn) btn.disabled = true; 
     if(span) span.innerText = 'Salvando...';
     
-    setTimeout(()=>{ 
-        window.isProcessing = false; 
-        if(window.operacoesAtivas) window.operacoesAtivas[c.cpf] = false; 
-        if(btn) btn.disabled = false; 
-        if(span) span.innerText = 'Confirmar';
-    }, 8000);
-    
     const agora = new Date();
     const visita = agora.toLocaleDateString('pt-BR') + ' às ' + agora.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
     const conquista = agora.toLocaleString('pt-BR');
@@ -245,7 +238,9 @@ window.processarConfirmacao = (c) => {
             window.mostrarToast('Almoço contabilizado com sucesso!'); 
         }
         
-        if(window.checarEAvisarAlmoco) Promise.resolve().then(() => window.checarEAvisarAlmoco(gravado)).catch(() => {
+        if(window.checarEAvisarAlmoco) Promise.resolve().then(() => window.checarEAvisarAlmoco(gravado)).then(enfileirado => {
+            if(enfileirado === false) window.mostrarToast('Almoço salvo, mas o aviso pelo WhatsApp não entrou na fila.', 'erro');
+        }).catch(() => {
             window.mostrarToast('Almoço salvo, mas o aviso pelo WhatsApp não entrou na fila.', 'erro');
         });
     }).catch(erro => {
@@ -1009,11 +1004,13 @@ window.registrarAlmocoAtrasado = () => {
         
         const inp = document.getElementById('busca-cpf');
         if(inp) inp.value = ''; 
-        if(window.enviarParaFilaRobo && gravado.telefone) {
+        if(window.enviarParaFilaRobo) {
             const primeiroNome = String(gravado.nome || '').trim().split(/\s+/)[0] || 'Cliente';
             const rotulo = qtd === 1 ? '1 almoço' : `${qtd} almoços`;
-            const msg = `Oi, *${primeiroNome}*! Registramos *${rotulo}* referente${qtd === 1 ? '' : 's'} a ${dataFormatada} no Top Haus Fidelidade. Seu saldo atualizado é de *${gravado.almocos} almoços acumulados*. Até logo! 🍽️`;
-            Promise.resolve().then(() => window.enviarParaFilaRobo(c.cpf, gravado.telefone, msg)).catch(() => {
+            const msg = `Oi, *${primeiroNome}*! Fizemos um ajuste no seu histórico do Top Haus Fidelidade: incluímos *${rotulo}* referente${qtd === 1 ? '' : 's'} ao dia *${dataFormatada}*.\nSeu saldo atualizado é de *${gravado.almocos} almoços*. ${gravado.almocos >= 10 ? 'Seu desconto de *R$ 50* está disponível para uma próxima visita.' : ''}\nSe tiver alguma dúvida sobre esse ajuste, nossa equipe pode ajudar. 🍽️`;
+            Promise.resolve().then(() => window.enviarParaFilaRobo(c.cpf, gravado.telefone, msg)).then(enfileirado => {
+                if(enfileirado === false) window.mostrarToast('Almoço salvo, mas o aviso pelo WhatsApp não entrou na fila.', 'erro');
+            }).catch(() => {
                 window.mostrarToast('Almoço salvo, mas o aviso pelo WhatsApp não entrou na fila.', 'erro');
             });
         }

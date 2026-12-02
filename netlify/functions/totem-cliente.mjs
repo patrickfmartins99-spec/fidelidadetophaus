@@ -107,7 +107,7 @@ async function enfileirarAviso(db, unidade, cliente) {
       .replace(/\[Nome\]/g, primeiroNome).replace(/\[Acumulados\]/g, quantidade);
     tipo = 'premio';
   } else if (quantidade > 10) {
-    texto = `Oi, *${primeiroNome}*! Que bom receber você hoje 😊\nSeu almoço já foi registrado no Top Haus Fidelidade. Você soma *${quantidade} almoços acumulados* e seu desconto de *R$ 50* continua disponível para uma próxima visita. Seu saldo fica guardado enquanto você continua acumulando.\nAté logo! 🍽️`;
+    texto = `Oi, *${primeiroNome}*! Foi bom receber você hoje 😊\nSeu almoço foi registrado e agora você tem *${quantidade} almoços no saldo* do Top Haus Fidelidade. Seu desconto de *R$ 50* continua disponível; você pode guardá-lo para outra visita e seguir acumulando.\nObrigado por almoçar com a gente! 🍽️`;
     tipo = 'acumulo';
   } else {
     const faltam = 10 - quantidade;
@@ -196,7 +196,7 @@ export async function acumular(db, unidade, cpf) {
     const historico = Array.isArray(atual.historico) ? [...atual.historico] : Object.values(atual.historico || {});
     historico.push(rotuloVisita());
     atual.almocos = Number(atual.almocos || 0) + 1;
-    atual.historico = historico.slice(-100);
+    atual.historico = historico;
     atual.ultimaVisitaTimestamp = Date.now();
     if (atual.almocos > 0 && atual.almocos % 10 === 0) {
       const conquistas = Array.isArray(atual.historicoConquistas) ? [...atual.historicoConquistas] : Object.values(atual.historicoConquistas || {});

@@ -11,7 +11,7 @@ function montar(clienteInicial) {
   const elementos = new Map();
   const elemento = id => {
     if (!elementos.has(id)) elementos.set(id, {
-      value: '', disabled: false, innerText: '', classList: { add() {}, remove() {} }
+      value: '', disabled: false, innerText: '', reset() {}, classList: { add() {}, remove() {} }
     });
     return elementos.get(id);
   };
@@ -29,11 +29,12 @@ function montar(clienteInicial) {
       return { committed: proximo !== undefined, snapshot: { val: () => structuredClone(remoto) } };
     },
     jaRegistrouHoje: c => Boolean(c.ultimaVisitaTimestamp && new Date(c.ultimaVisitaTimestamp).toDateString() === new Date().toDateString()),
-    limitarHistorico: h => h.slice(-100),
+    limitarHistorico: h => h,
     obterUnidade: () => 'navegantes',
     obterCaminhoUnidade: caminho => `lojas/navegantes/${caminho}`,
     nomeExibicao: nome => nome,
     mostrarToast: mensagem => eventos.push(mensagem),
+    fecharModal() {},
     logAuditoria() {},
     checarEAvisarAlmoco: c => { eventos.push(`aviso ${c.almocos}`); return Promise.resolve(); },
     dispararImpressao: (_nome, _cpf, datas) => eventos.push(`cupom ${datas.length}`)
@@ -45,6 +46,42 @@ function montar(clienteInicial) {
   return { window, eventos, elemento, remoto: () => structuredClone(remoto),
     alterarRemoto: mudar => { remoto = mudar(structuredClone(remoto)); } };
 }
+
+test('caixa registra o 101º almoço sem apagar datas anteriores', async () => {
+  const ambiente = montar({ cpf: '123', nome: 'Ana Silva', almocos: 100,
+    historico: Array.from({ length: 100 }, (_, i) => `Visita ${i + 1}`), premiosResgatados: 0 });
+  ambiente.window.processarConfirmacao(ambiente.window.clientesMap['123']);
+  await aguardar();
+  assert.equal(ambiente.remoto().almocos, 101);
+  assert.equal(ambiente.remoto().historico.length, 101);
+  assert.equal(ambiente.remoto().historico[0], 'Visita 1');
+  assert.equal(ambiente.eventos.includes('aviso 101'), true);
+});
+
+test('almoço extra informa a data corrigida e o saldo persistido', async () => {
+  const ambiente = montar({ cpf: '123', nome: 'Ana Silva', telefone: '47999999999',
+    almocos: 11, historico: Array(11).fill('01/11/2026 às 12:00'), premiosResgatados: 0 });
+  ambiente.window.validarCPFReal = () => true;
+  ambiente.window.cargoLogado = 'gerente';
+  ambiente.window.usuarioLogado = { email: 'gerente@exemplo.com' };
+  ambiente.elemento('atrasado-cpf').value = '123';
+  ambiente.elemento('atrasado-data').value = '2026-11-20';
+  ambiente.elemento('atrasado-qtd').value = '2';
+  ambiente.window.enviarParaFilaRobo = async (_cpf, _telefone, texto) => {
+    ambiente.eventos.push(texto);
+    return true;
+  };
+  ambiente.window.registrarAlmocoAtrasado();
+  await aguardar();
+  assert.equal(ambiente.remoto().almocos, 13);
+  assert.equal(ambiente.remoto().historico.length, 13);
+  assert.equal(ambiente.remoto().historicoAtrasados.length, 1);
+  const aviso = ambiente.eventos.find(item => item.includes('Fizemos um ajuste'));
+  assert.ok(aviso, JSON.stringify(ambiente.eventos));
+  assert.match(aviso, /2 almoços.*20\/11\/2026/s);
+  assert.match(aviso, /13 almoços/);
+  assert.match(aviso, /dúvida sobre esse ajuste/);
+});
 
 async function aguardar() {
   for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
