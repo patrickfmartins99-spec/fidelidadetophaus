@@ -83,6 +83,48 @@ test('almoço extra informa a data corrigida e o saldo persistido', async () => 
   assert.match(aviso, /dúvida sobre esse ajuste/);
 });
 
+test('mesclagem preserva almoço concorrente e não transfere duas vezes', async () => {
+  const remoto = {
+    '123': { cpf: '123', nome: 'Origem', almocos: 11, historico: Array(11).fill('Origem') },
+    '456': { cpf: '456', nome: 'Destino', almocos: 6, historico: Array(6).fill('Destino') }
+  };
+  const avisos = [];
+  const elementos = new Map();
+  const elemento = id => {
+    if(!elementos.has(id)) elementos.set(id, { value: '', disabled: false, innerText: '' });
+    return elementos.get(id);
+  };
+  elemento('mescla-cpf-origem').value = '123';
+  elemento('mescla-cpf-destino').value = '456';
+  const window = {
+    db: {}, PATH_CLIENTES: 'lojas/navegantes/clientes',
+    clientesMap: { '123': { ...remoto['123'], almocos: 10 }, '456': { ...remoto['456'], almocos: 5 } },
+    validarCPFReal: () => true, formatarCPF: cpf => cpf,
+    confirmar() {}, confirmacaoDupla: (_titulo, _texto, confirmar) => confirmar(),
+    firebaseRef(_db, caminho) { return caminho; },
+    async firebaseUpdate(ref, campos) { Object.assign(remoto[ref.split('/').at(-1)], campos); },
+    mostrarToast(mensagem) { avisos.push(mensagem); }, fecharModal() {}, logAuditoria() {}, addEventListener() {}
+  };
+  vm.runInNewContext(codigo, { window, document: { getElementById: elemento }, console, Date, Promise,
+    setTimeout, clearTimeout });
+  window.confirmacaoDupla = (_titulo, _texto, confirmar) => confirmar();
+  window.transacionarCliente = async (cpf, atualizar) => {
+    const proximo = atualizar(structuredClone(remoto[cpf]));
+    if(proximo === undefined) return { committed: false };
+    remoto[cpf] = structuredClone(proximo);
+    return { committed: true, snapshot: { val: () => structuredClone(remoto[cpf]) } };
+  };
+  window.executarMesclagem();
+  await aguardar();
+  assert.equal(remoto['123'].arquivado, true, JSON.stringify(avisos));
+  assert.equal(remoto['123'].mesclagemConcluida, true);
+  assert.equal(remoto['456'].almocos, 17);
+  assert.equal(remoto['456'].historico.length, 17);
+  window.executarMesclagem();
+  await aguardar();
+  assert.equal(remoto['456'].almocos, 17);
+});
+
 async function aguardar() {
   for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
 }

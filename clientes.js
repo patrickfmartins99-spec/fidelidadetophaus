@@ -924,6 +924,7 @@ window.abrirLixeira = () => {
 window.restaurarCliente = (cpf) => {
     const c = window.clientesMap[cpf];
     if(!c) return;
+    if(c.mesclaDestino) return window.mostrarToast('Cadastro mesclado: conclua ou revise a mesclagem antes de restaurar.', 'erro');
     
     window.firebaseUpdate(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpf), { arquivado: false, dataArquivamento: null }).then(() => {
         window.mostrarToast("Cliente restaurado com sucesso.");
@@ -1057,35 +1058,38 @@ window.executarMesclagem = () => {
             if(btn) btn.disabled = true;
             if(span) span.innerText = 'Mesclando...';
 
-            cDestino.almocos = (cDestino.almocos || 0) + (cOrigem.almocos || 0);
-            cDestino.premiosResgatados = (cDestino.premiosResgatados || 0) + (cOrigem.premiosResgatados || 0);
-
-            if(cOrigem.historico) {
-                cDestino.historico = [...(cDestino.historico || []), ...cOrigem.historico];
-                if(window.limitarHistorico) cDestino.historico = window.limitarHistorico(cDestino.historico);
-            }
-            if(cOrigem.historicoResgates) {
-                cDestino.historicoResgates = [...(cDestino.historicoResgates || []), ...cOrigem.historicoResgates];
-            }
-            if(cOrigem.historicoAniversarios) {
-                cDestino.historicoAniversarios = [...(cDestino.historicoAniversarios || []), ...cOrigem.historicoAniversarios];
-            }
-            if(cOrigem.historicoConquistas) {
-                cDestino.historicoConquistas = [...(cDestino.historicoConquistas || []), ...cOrigem.historicoConquistas];
-            }
-
-            if (cOrigem.ultimaVisitaTimestamp && (!cDestino.ultimaVisitaTimestamp || cOrigem.ultimaVisitaTimestamp > cDestino.ultimaVisitaTimestamp)) {
-                cDestino.ultimaVisitaTimestamp = cOrigem.ultimaVisitaTimestamp;
-            }
-
-            cOrigem.arquivado = true;
-            cOrigem.dataArquivamento = Date.now();
-            cOrigem.motivoArquivamento = `Conta mesclada no CPF ${window.formatarCPF(cpfDestinoRaw)}`;
-
-            Promise.all([
-                window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpfDestinoRaw), cDestino),
-                window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpfOrigemRaw), cOrigem)
-            ]).then(() => {
+            // Primeiro congela a origem; novos almoços não podem ser gravados nela.
+            // Se a transferência falhar, uma nova tentativa usa a origem congelada.
+            window.transacionarCliente(cpfOrigemRaw, atual => {
+                if(!atual || (atual.arquivado && atual.mesclaDestino !== cpfDestinoRaw) ||
+                    (atual.mesclaDestino && atual.mesclaDestino !== cpfDestinoRaw)) return;
+                atual.arquivado = true;
+                atual.mesclaDestino = cpfDestinoRaw;
+                atual.dataArquivamento ||= Date.now();
+                atual.motivoArquivamento = `Conta mesclada no CPF ${window.formatarCPF(cpfDestinoRaw)}`;
+                return atual;
+            }).then(resultadoOrigem => {
+                if(!resultadoOrigem.committed) throw new Error('Origem indisponível ou mesclada em outro cadastro.');
+                const origem = resultadoOrigem.snapshot.val();
+                return window.transacionarCliente(cpfDestinoRaw, destino => {
+                    if(!destino || destino.arquivado) return;
+                    destino.mesclagensAplicadas ||= {};
+                    if(destino.mesclagensAplicadas[cpfOrigemRaw]) return destino;
+                    destino.almocos = Number(destino.almocos || 0) + Number(origem.almocos || 0);
+                    destino.premiosResgatados = Number(destino.premiosResgatados || 0) + Number(origem.premiosResgatados || 0);
+                    for(const campo of ['historico', 'historicoResgates', 'historicoAniversarios', 'historicoConquistas', 'historicoAtrasados']) {
+                        destino[campo] = [...Object.values(destino[campo] || {}), ...Object.values(origem[campo] || {})];
+                    }
+                    if(Number(origem.ultimaVisitaTimestamp || 0) > Number(destino.ultimaVisitaTimestamp || 0)) {
+                        destino.ultimaVisitaTimestamp = origem.ultimaVisitaTimestamp;
+                    }
+                    destino.mesclagensAplicadas[cpfOrigemRaw] = Date.now();
+                    return destino;
+                });
+            }).then(resultadoDestino => {
+                if(!resultadoDestino.committed) throw new Error('Destino indisponível. A origem ficou preservada para repetir a mesclagem.');
+                return window.firebaseUpdate(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpfOrigemRaw), { mesclagemConcluida: true });
+            }).then(() => {
                 window.mostrarToast("Cadastros mesclados com sucesso!");
                 if(window.logAuditoria) window.logAuditoria('Mesclagem de Contas', `Os dados do CPF ${window.formatarCPF(cpfOrigemRaw)} foram transferidos com sucesso para o CPF ${window.formatarCPF(cpfDestinoRaw)}.`);
                 
@@ -1093,8 +1097,8 @@ window.executarMesclagem = () => {
                 if(span) span.innerText = 'Confirmar Mesclagem';
                 if(window.fecharModal) window.fecharModal('modal-mesclagem');
                 if(window.filtrarLista) window.filtrarLista(window.filtroAtual);
-            }).catch(() => {
-                window.mostrarToast("Erro ao processar mesclagem. Tente novamente.", "erro");
+            }).catch(erro => {
+                window.mostrarToast(erro.message || "Erro ao processar mesclagem. Tente novamente.", "erro");
                 if(btn) btn.disabled = false;
                 if(span) span.innerText = 'Confirmar Mesclagem';
             });
