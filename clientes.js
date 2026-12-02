@@ -94,6 +94,24 @@ window.processarFluxoNormal = (c) => {
 // ==========================================================================
 // FRENTE DE CAIXA: PROCESSAMENTO E BANCO DE DADOS
 // ==========================================================================
+// Mantém o cadastro remoto carregado durante a transação. O saldo exibido na
+// tela pode estar atrasado em relação a outro caixa ou ao totem.
+window.transacionarCliente = async (cpf, atualizar) => {
+    const ref = window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpf);
+    let cancelar = () => {};
+    let temporizador;
+    try {
+        await new Promise((resolve, reject) => {
+            temporizador = setTimeout(() => reject(new Error('A leitura do cliente demorou demais.')), 8000);
+            cancelar = window.firebaseOnValue(ref, () => resolve(), reject);
+        });
+        return await window.firebaseRunTransaction(ref, atualizar, { applyLocally: false });
+    } finally {
+        clearTimeout(temporizador);
+        cancelar();
+    }
+};
+
 window.cadastrarCliente = (e) => {
     e.preventDefault(); 
     if(window.isProcessing) return;
@@ -138,7 +156,8 @@ window.cadastrarCliente = (e) => {
         arquivado: false
     };
     
-    window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpf), nc).then(() => {
+    window.transacionarCliente(cpf, atual => atual ? undefined : nc).then(resultado => {
+        if(!resultado.committed) throw new Error('Cliente já cadastrado no sistema. Atualize a busca.');
         document.getElementById('form-cadastro').reset(); 
         window.mostrarToast('Cliente cadastrado com sucesso!'); 
         
@@ -161,10 +180,10 @@ window.cadastrarCliente = (e) => {
             const b = document.getElementById('busca-cpf');
             if(b) b.focus();
         }
-    }).catch(() => { 
+    }).catch(erro => {
         window.isProcessing = false; 
         if(window.operacoesAtivas) window.operacoesAtivas[cpf] = false; 
-        window.mostrarToast('Não foi possível salvar. Tente novamente.', 'erro');
+        window.mostrarToast(erro.message || 'Não foi possível salvar. Tente novamente.', 'erro');
         if(btn) btn.disabled = false;
         if(span) span.innerText = 'Salvar cadastro';
     });
@@ -180,26 +199,24 @@ window.processarConfirmacao = (c) => {
     if(btn) btn.disabled = true; 
     if(span) span.innerText = 'Salvando...';
     
-    setTimeout(()=>{ 
-        window.isProcessing = false; 
-        if(window.operacoesAtivas) window.operacoesAtivas[c.cpf] = false; 
-        if(btn) btn.disabled = false; 
-        if(span) span.innerText = 'Confirmar';
-    }, 8000);
-    
-    c.almocos = (c.almocos||0) + 1; 
-    if(!c.historico) c.historico = []; 
-    c.historico.push(new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})); 
-    
-    if (c.almocos > 0 && c.almocos % 10 === 0) {
-        if(!c.historicoConquistas) c.historicoConquistas = [];
-        c.historicoConquistas.push(new Date().toLocaleString('pt-BR'));
-    }
-
-    c.ultimaVisitaTimestamp = Date.now(); 
-    c.historico = window.limitarHistorico(c.historico);
-    
-    window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + c.cpf), c).then(() => { 
+    const agora = new Date();
+    const visita = agora.toLocaleDateString('pt-BR') + ' às ' + agora.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+    const conquista = agora.toLocaleString('pt-BR');
+    let motivo = '';
+    window.transacionarCliente(c.cpf, atual => {
+        motivo = '';
+        if(!atual || atual.arquivado) { motivo = 'ausente'; return; }
+        if(window.jaRegistrouHoje(atual)) { motivo = 'duplicado'; return; }
+        atual.almocos = Number(atual.almocos || 0) + 1;
+        atual.historico = window.limitarHistorico([...Object.values(atual.historico || {}), visita]);
+        if(atual.almocos % 10 === 0) {
+            atual.historicoConquistas = [...Object.values(atual.historicoConquistas || {}), conquista];
+        }
+        atual.ultimaVisitaTimestamp = agora.getTime();
+        return atual;
+    }).then(resultado => {
+        if(!resultado.committed) throw new Error(motivo === 'duplicado' ? 'Almoço já registrado hoje. Confira o saldo atualizado.' : 'Cliente não encontrado ou arquivado.');
+        const gravado = resultado.snapshot.val();
         window.isProcessing = false; 
         if(window.operacoesAtivas) window.operacoesAtivas[c.cpf] = false; 
         
@@ -209,9 +226,9 @@ window.processarConfirmacao = (c) => {
         const inp = document.getElementById('busca-cpf');
         if(inp) inp.value = ''; 
         
-        if(window.logAuditoria) window.logAuditoria('Almoço', `+1 almoço registrado para ${c.nome}. Saldo: ${c.almocos}.`, { clienteCpf: c.cpf });
+        if(window.logAuditoria) window.logAuditoria('Almoço', `+1 almoço registrado para ${gravado.nome}. Saldo: ${gravado.almocos}.`, { clienteCpf: c.cpf });
         
-        if (c.almocos % 10 === 0) {
+        if (gravado.almocos % 10 === 0) {
             const m = document.getElementById('modal-celebracao-10');
             if(m) {
                 m.classList.remove('hidden');
@@ -221,9 +238,13 @@ window.processarConfirmacao = (c) => {
             window.mostrarToast('Almoço contabilizado com sucesso!'); 
         }
         
-        if(window.checarEAvisarAlmoco) window.checarEAvisarAlmoco(c); 
-    }).catch(() => {
-        window.mostrarToast('Não foi possível concluir a ação. Tente novamente.', 'erro');
+        if(window.checarEAvisarAlmoco) Promise.resolve().then(() => window.checarEAvisarAlmoco(gravado)).then(enfileirado => {
+            if(enfileirado === false) window.mostrarToast('Almoço salvo, mas o aviso pelo WhatsApp não entrou na fila.', 'erro');
+        }).catch(() => {
+            window.mostrarToast('Almoço salvo, mas o aviso pelo WhatsApp não entrou na fila.', 'erro');
+        });
+    }).catch(erro => {
+        window.mostrarToast(erro.message || 'Não foi possível concluir a ação. Tente novamente.', 'erro');
         window.isProcessing = false; 
         if(window.operacoesAtivas) window.operacoesAtivas[c.cpf] = false; 
         if(btn) btn.disabled = false; 
@@ -258,17 +279,30 @@ window.efetuarResgateEImprimir = (c) => {
         const numSequencial = String(resultado.snapshot.val()).padStart(6, '0');
         const protocoloGerado = `${prefixo}-${localISOTime}-${numSequencial}`;
 
-        const dts = (c.historico||[]).slice(0,10); 
-        c.historico = (c.historico||[]).slice(10); 
-        c.almocos -= 10; 
-        c.premiosResgatados = (c.premiosResgatados||0) + 1; 
-        c.notificadoPremio = false;
-        
         const hr = new Date().toLocaleString('pt-BR'); 
-        if(!c.historicoResgates) c.historicoResgates = []; 
-        c.historicoResgates.push({ dataResgate: hr, datas: dts, protocolo: protocoloGerado });
-        
-        return window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + c.cpf), c).then(() => {
+        let motivo = '';
+        return window.transacionarCliente(c.cpf, atual => {
+            motivo = '';
+            if(!atual || atual.arquivado) { motivo = 'ausente'; return; }
+            if(Number(atual.almocos || 0) < 10) { motivo = 'saldo'; return; }
+            if(Object.values(atual.historicoResgates || {}).some(resgate => String(resgate.dataResgate || '').startsWith(hr.split(',')[0]))) {
+                motivo = 'visita'; return;
+            }
+            const historico = Object.values(atual.historico || {});
+            const datas = historico.slice(0, 10);
+            atual.historico = historico.slice(10);
+            atual.almocos = Number(atual.almocos) - 10;
+            atual.premiosResgatados = Number(atual.premiosResgatados || 0) + 1;
+            atual.notificadoPremio = false;
+            atual.historicoResgates = [...Object.values(atual.historicoResgates || {}), {
+                dataResgate: hr, datas, protocolo: protocoloGerado
+            }];
+            return atual;
+        }).then(resultadoCliente => {
+            if(!resultadoCliente.committed) throw new Error(motivo === 'saldo' ? 'Saldo insuficiente para resgate. Atualize a ficha.' : motivo === 'visita' ? 'Já houve um resgate nesta visita. O saldo restante fica para a próxima.' : 'Cliente não encontrado ou arquivado.');
+            const gravado = resultadoCliente.snapshot.val();
+            const resgate = Object.values(gravado.historicoResgates || {}).find(item => item.protocolo === protocoloGerado);
+            const dts = resgate?.datas || [];
             window.isProcessing = false; 
             if(window.operacoesAtivas) window.operacoesAtivas[c.cpf] = false; 
             const inp = document.getElementById('busca-cpf');
@@ -279,20 +313,26 @@ window.efetuarResgateEImprimir = (c) => {
             window.mostrarToast(`Resgate realizado! Protocolo: ${protocoloGerado}`); 
             
             if(window.logAuditoria) {
-                window.logAuditoria('Resgate Prêmio', `Desconto de R$ 50 resgatado por ${c.nome}. Protocolo: ${protocoloGerado}`, {
+                window.logAuditoria('Resgate Prêmio', `Desconto de R$ 50 resgatado por ${gravado.nome}. Protocolo: ${protocoloGerado}`, {
                     clienteCpf: c.cpf,
-                    clienteNome: c.nome,
+                    clienteNome: gravado.nome,
                     protocolo: protocoloGerado
                 });
             }
-            window.dispararImpressao(window.nomeExibicao(c.nome), c.cpf, dts, hr, protocoloGerado); 
+            try {
+                window.dispararImpressao(window.nomeExibicao(gravado.nome), c.cpf, dts, hr, protocoloGerado);
+            } catch (erroImpressao) {
+                console.error('Resgate salvo, mas falhou a impressão:', erroImpressao);
+                window.mostrarToast(`Resgate salvo (${protocoloGerado}), mas a impressão falhou. Consulte o histórico.`, 'erro');
+            }
         });
     }).catch((err) => {
         window.isProcessing = false; 
         if(window.operacoesAtivas) window.operacoesAtivas[c.cpf] = false; 
         if(btn) btn.disabled = false;
         if(span) span.innerText = 'Resgatar e imprimir cupom';
-        window.mostrarToast('Erro ao gerar protocolo. Tente novamente.', 'erro');
+        console.error('Falha ao concluir resgate:', err);
+        window.mostrarToast(err.message || 'Não foi possível concluir o resgate. Tente novamente.', 'erro');
     });
 };
 
@@ -445,16 +485,16 @@ window.efetuarResgateAniversarioEImprimir = (c) => {
         const hr = new Date().toLocaleString('pt-BR');
         const anoAtual = new Date().getFullYear();
         
-        c.aniversarioResgatadoAno = anoAtual;
-        
-        if (!c.historicoAniversarios) c.historicoAniversarios = [];
-        c.historicoAniversarios.push({
-            dataResgate: hr,
-            ano: anoAtual,
-            protocolo: protocoloGerado
-        });
-        
-        return window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + c.cpf), c).then(() => {
+        return window.transacionarCliente(c.cpf, atual => {
+            if(!atual || atual.arquivado || atual.aniversarioResgatadoAno === anoAtual) return;
+            atual.aniversarioResgatadoAno = anoAtual;
+            atual.historicoAniversarios = [...Object.values(atual.historicoAniversarios || {}), {
+                dataResgate: hr, ano: anoAtual, protocolo: protocoloGerado
+            }];
+            return atual;
+        }).then(resultadoCliente => {
+            if(!resultadoCliente.committed) throw new Error('Cortesia já resgatada ou cliente indisponível.');
+            const gravado = resultadoCliente.snapshot.val();
             window.isProcessing = false;
             if (window.operacoesAtivas) window.operacoesAtivas[c.cpf] = false;
             
@@ -464,14 +504,14 @@ window.efetuarResgateAniversarioEImprimir = (c) => {
             window.mostrarToast(`Resgate de aniversário realizado! Protocolo: ${protocoloGerado}`);
             
             if (window.logAuditoria) {
-                window.logAuditoria('Resgate Aniversário', `Desconto de aniversário validado para ${c.nome}. Protocolo: ${protocoloGerado}`, {
+                window.logAuditoria('Resgate Aniversário', `Desconto de aniversário validado para ${gravado.nome}. Protocolo: ${protocoloGerado}`, {
                     clienteCpf: c.cpf,
-                    clienteNome: c.nome,
+                    clienteNome: gravado.nome,
                     protocolo: protocoloGerado
                 });
             }
             
-            window.dispararImpressaoAniversario(c, hr, protocoloGerado);
+            window.dispararImpressaoAniversario(gravado, hr, protocoloGerado);
             window.continuarPosAniversario();
         });
     }).catch((err) => {
@@ -524,13 +564,10 @@ window.salvarEdicao = (e) => {
     if(span) span.innerText = 'Atualizando...';
     
     const oldNome = c.nome;
-    c.nome = nome; 
-    c.telefone = tel; 
-    c.nascimento = nasc.includes('/') ? `${nasc.split('/')[2]}-${nasc.split('/')[1]}-${nasc.split('/')[0]}` : nasc;
-    
-    window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + c.cpf), c).then(() => { 
+    const nascimento = nasc.includes('/') ? `${nasc.split('/')[2]}-${nasc.split('/')[1]}-${nasc.split('/')[0]}` : nasc;
+    window.firebaseUpdate(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + c.cpf), { nome, telefone: tel, nascimento }).then(() => {
         window.mostrarToast("Cliente atualizado com sucesso."); 
-        if(window.logAuditoria) window.logAuditoria('Edição', `Cadastro de ${oldNome} atualizado para ${c.nome}.`, { clienteCpf: c.cpf });
+        if(window.logAuditoria) window.logAuditoria('Edição', `Cadastro de ${oldNome} atualizado para ${nome}.`, { clienteCpf: c.cpf });
         
         if(btn) btn.disabled = false;
         if(span) span.innerText = 'Salvar alterações';
@@ -838,9 +875,7 @@ window.arquivarCliente = (cpf) => {
         "Arquivar Cliente", 
         `Deseja arquivar o cliente ${c.nome}? Ele deixará de aparecer no painel e no caixa.`,
         () => {
-            c.arquivado = true;
-            c.dataArquivamento = Date.now();
-            window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpf), c).then(() => {
+            window.firebaseUpdate(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpf), { arquivado: true, dataArquivamento: Date.now() }).then(() => {
                 window.mostrarToast("Cliente arquivado com sucesso.");
                 if(window.logAuditoria) window.logAuditoria('Arquivamento', `Cliente ${c.nome} (${window.formatarCPF(cpf)}) foi movido para a lixeira.`);
                 if(window.filtrarLista) window.filtrarLista(window.filtroAtual);
@@ -889,11 +924,9 @@ window.abrirLixeira = () => {
 window.restaurarCliente = (cpf) => {
     const c = window.clientesMap[cpf];
     if(!c) return;
+    if(c.mesclaDestino) return window.mostrarToast('Cadastro mesclado: conclua ou revise a mesclagem antes de restaurar.', 'erro');
     
-    c.arquivado = false;
-    c.dataArquivamento = null;
-    
-    window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpf), c).then(() => {
+    window.firebaseUpdate(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpf), { arquivado: false, dataArquivamento: null }).then(() => {
         window.mostrarToast("Cliente restaurado com sucesso.");
         if(window.logAuditoria) window.logAuditoria('Restauração', `Cliente ${c.nome} (${window.formatarCPF(cpf)}) foi restaurado da lixeira.`);
         window.abrirLixeira(); 
@@ -930,29 +963,30 @@ window.registrarAlmocoAtrasado = () => {
     const emailAtual = window.usuarioLogado.email.split('@')[0];
     const dataFormatada = dataAtrasada.split('-').reverse().join('/');
     
-    c.almocos = (c.almocos || 0) + qtd;
-    
-    if(!c.historico) c.historico = [];
-    for(let i = 0; i < qtd; i++) {
-        c.historico.push(`${dataFormatada} às 12:00 (Atrasado/Extra)`);
-    }
-    c.historico = window.limitarHistorico(c.historico);
-
-    if(!c.historicoAtrasados) c.historicoAtrasados = [];
-    c.historicoAtrasados.push({
+    const registro = {
         dataRegistro: new Date().toISOString(),
         dataAlmoco: dataAtrasada,
         quantidade: qtd,
         responsavel: isGerente ? emailAtual : 'Autorizado via Senha do Gerente/Admin',
         operador_caixa: emailAtual
-    });
-
-    if (c.almocos > 0 && c.almocos % 10 === 0) {
-        if(!c.historicoConquistas) c.historicoConquistas = [];
-        c.historicoConquistas.push(new Date().toLocaleString('pt-BR'));
-    }
-
-    window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + c.cpf), c).then(() => {
+    };
+    const conquista = new Date().toLocaleString('pt-BR');
+    window.transacionarCliente(c.cpf, atual => {
+        if(!atual || atual.arquivado) return;
+        const anterior = Number(atual.almocos || 0);
+        atual.almocos = anterior + qtd;
+        atual.historico = window.limitarHistorico([
+            ...Object.values(atual.historico || {}),
+            ...Array(qtd).fill(`${dataFormatada} às 12:00 (Atrasado/Extra)`)
+        ]);
+        atual.historicoAtrasados = [...Object.values(atual.historicoAtrasados || {}), registro];
+        if(Math.floor(anterior / 10) < Math.floor(atual.almocos / 10)) {
+            atual.historicoConquistas = [...Object.values(atual.historicoConquistas || {}), conquista];
+        }
+        return atual;
+    }).then(resultado => {
+        if(!resultado.committed) throw new Error('Cliente não encontrado ou arquivado.');
+        const gravado = resultado.snapshot.val();
         window.mostrarToast(`Sucesso! +${qtd} almoço(s) extra(s) contabilizado(s).`);
         
         if(window.logAuditoria) {
@@ -971,8 +1005,18 @@ window.registrarAlmocoAtrasado = () => {
         
         const inp = document.getElementById('busca-cpf');
         if(inp) inp.value = ''; 
-    }).catch(() => {
-        window.mostrarToast('Não foi possível salvar no banco. Tente novamente.', 'erro');
+        if(window.enviarParaFilaRobo) {
+            const primeiroNome = String(gravado.nome || '').trim().split(/\s+/)[0] || 'Cliente';
+            const rotulo = qtd === 1 ? '1 almoço' : `${qtd} almoços`;
+            const msg = `Oi, *${primeiroNome}*! Fizemos um ajuste no seu histórico do Top Haus Fidelidade: incluímos *${rotulo}* referente${qtd === 1 ? '' : 's'} ao dia *${dataFormatada}*.\nSeu saldo atualizado é de *${gravado.almocos} almoços*. ${gravado.almocos >= 10 ? 'Seu desconto de *R$ 50* está disponível para uma próxima visita.' : ''}\nSe tiver alguma dúvida sobre esse ajuste, nossa equipe pode ajudar. 🍽️`;
+            Promise.resolve().then(() => window.enviarParaFilaRobo(c.cpf, gravado.telefone, msg)).then(enfileirado => {
+                if(enfileirado === false) window.mostrarToast('Almoço salvo, mas o aviso pelo WhatsApp não entrou na fila.', 'erro');
+            }).catch(() => {
+                window.mostrarToast('Almoço salvo, mas o aviso pelo WhatsApp não entrou na fila.', 'erro');
+            });
+        }
+    }).catch(erro => {
+        window.mostrarToast(erro.message || 'Não foi possível salvar no banco. Tente novamente.', 'erro');
     });
 };
 
@@ -1014,35 +1058,38 @@ window.executarMesclagem = () => {
             if(btn) btn.disabled = true;
             if(span) span.innerText = 'Mesclando...';
 
-            cDestino.almocos = (cDestino.almocos || 0) + (cOrigem.almocos || 0);
-            cDestino.premiosResgatados = (cDestino.premiosResgatados || 0) + (cOrigem.premiosResgatados || 0);
-
-            if(cOrigem.historico) {
-                cDestino.historico = [...(cDestino.historico || []), ...cOrigem.historico];
-                if(window.limitarHistorico) cDestino.historico = window.limitarHistorico(cDestino.historico);
-            }
-            if(cOrigem.historicoResgates) {
-                cDestino.historicoResgates = [...(cDestino.historicoResgates || []), ...cOrigem.historicoResgates];
-            }
-            if(cOrigem.historicoAniversarios) {
-                cDestino.historicoAniversarios = [...(cDestino.historicoAniversarios || []), ...cOrigem.historicoAniversarios];
-            }
-            if(cOrigem.historicoConquistas) {
-                cDestino.historicoConquistas = [...(cDestino.historicoConquistas || []), ...cOrigem.historicoConquistas];
-            }
-
-            if (cOrigem.ultimaVisitaTimestamp && (!cDestino.ultimaVisitaTimestamp || cOrigem.ultimaVisitaTimestamp > cDestino.ultimaVisitaTimestamp)) {
-                cDestino.ultimaVisitaTimestamp = cOrigem.ultimaVisitaTimestamp;
-            }
-
-            cOrigem.arquivado = true;
-            cOrigem.dataArquivamento = Date.now();
-            cOrigem.motivoArquivamento = `Conta mesclada no CPF ${window.formatarCPF(cpfDestinoRaw)}`;
-
-            Promise.all([
-                window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpfDestinoRaw), cDestino),
-                window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpfOrigemRaw), cOrigem)
-            ]).then(() => {
+            // Primeiro congela a origem; novos almoços não podem ser gravados nela.
+            // Se a transferência falhar, uma nova tentativa usa a origem congelada.
+            window.transacionarCliente(cpfOrigemRaw, atual => {
+                if(!atual || (atual.arquivado && atual.mesclaDestino !== cpfDestinoRaw) ||
+                    (atual.mesclaDestino && atual.mesclaDestino !== cpfDestinoRaw)) return;
+                atual.arquivado = true;
+                atual.mesclaDestino = cpfDestinoRaw;
+                atual.dataArquivamento ||= Date.now();
+                atual.motivoArquivamento = `Conta mesclada no CPF ${window.formatarCPF(cpfDestinoRaw)}`;
+                return atual;
+            }).then(resultadoOrigem => {
+                if(!resultadoOrigem.committed) throw new Error('Origem indisponível ou mesclada em outro cadastro.');
+                const origem = resultadoOrigem.snapshot.val();
+                return window.transacionarCliente(cpfDestinoRaw, destino => {
+                    if(!destino || destino.arquivado) return;
+                    destino.mesclagensAplicadas ||= {};
+                    if(destino.mesclagensAplicadas[cpfOrigemRaw]) return destino;
+                    destino.almocos = Number(destino.almocos || 0) + Number(origem.almocos || 0);
+                    destino.premiosResgatados = Number(destino.premiosResgatados || 0) + Number(origem.premiosResgatados || 0);
+                    for(const campo of ['historico', 'historicoResgates', 'historicoAniversarios', 'historicoConquistas', 'historicoAtrasados']) {
+                        destino[campo] = [...Object.values(destino[campo] || {}), ...Object.values(origem[campo] || {})];
+                    }
+                    if(Number(origem.ultimaVisitaTimestamp || 0) > Number(destino.ultimaVisitaTimestamp || 0)) {
+                        destino.ultimaVisitaTimestamp = origem.ultimaVisitaTimestamp;
+                    }
+                    destino.mesclagensAplicadas[cpfOrigemRaw] = Date.now();
+                    return destino;
+                });
+            }).then(resultadoDestino => {
+                if(!resultadoDestino.committed) throw new Error('Destino indisponível. A origem ficou preservada para repetir a mesclagem.');
+                return window.firebaseUpdate(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + cpfOrigemRaw), { mesclagemConcluida: true });
+            }).then(() => {
                 window.mostrarToast("Cadastros mesclados com sucesso!");
                 if(window.logAuditoria) window.logAuditoria('Mesclagem de Contas', `Os dados do CPF ${window.formatarCPF(cpfOrigemRaw)} foram transferidos com sucesso para o CPF ${window.formatarCPF(cpfDestinoRaw)}.`);
                 
@@ -1050,8 +1097,8 @@ window.executarMesclagem = () => {
                 if(span) span.innerText = 'Confirmar Mesclagem';
                 if(window.fecharModal) window.fecharModal('modal-mesclagem');
                 if(window.filtrarLista) window.filtrarLista(window.filtroAtual);
-            }).catch(() => {
-                window.mostrarToast("Erro ao processar mesclagem. Tente novamente.", "erro");
+            }).catch(erro => {
+                window.mostrarToast(erro.message || "Erro ao processar mesclagem. Tente novamente.", "erro");
                 if(btn) btn.disabled = false;
                 if(span) span.innerText = 'Confirmar Mesclagem';
             });

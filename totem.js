@@ -379,6 +379,7 @@ window.totemSalvarCadastro = async (e) => {
     if(!window.validarDataReal(nasc)) return window.mostrarToast('Data de nascimento inválida.', 'erro');
 
     window.isProcessing = true; 
+    clearTimeout(window.timerInatividade);
     if(window.operacoesAtivas) window.operacoesAtivas[cpf] = true; 
     
     const btnSalvar = document.getElementById('btn-totem-salvar');
@@ -402,8 +403,10 @@ window.totemSalvarCadastro = async (e) => {
         } else {
             window.totemMostrarMensagem('cadastro_sucesso');
         }
+        if(resposta.cliente.avisoEnfileirado === false) window.mostrarToast('Cadastro salvo. Aviso pelo WhatsApp indisponível; informe a equipe.', 'erro');
     } catch (erro) {
         window.mostrarToast(erro.codigo === 'cliente_existente' ? 'CPF já cadastrado. Volte e tente novamente.' : erro.message, 'erro');
+        window.resetarTimerTotem();
     } finally {
         window.isProcessing = false;
         if(window.operacoesAtivas) window.operacoesAtivas[cpf] = false;
@@ -419,6 +422,7 @@ window.totemExecutarAcumulo = async () => {
     if(cliente._registradoHoje) return window.totemMostrarMensagem('ja_registrado');
     
     window.isProcessing = true; 
+    clearTimeout(window.timerInatividade);
     if(window.operacoesAtivas) window.operacoesAtivas[cliente.cpf] = true; 
     
     const btn = document.getElementById('btn-totem-acumular'); 
@@ -438,14 +442,18 @@ window.totemExecutarAcumulo = async () => {
         } else {
             window.totemMostrarMensagem('sucesso_acumulo');
         }
+        if(resposta.cliente.avisoEnfileirado === false) window.mostrarToast('Almoço salvo. Aviso pelo WhatsApp indisponível; informe a equipe.', 'erro');
     } catch (erro) {
         if (erro.codigo === 'ja_registrado') window.totemMostrarMensagem('ja_registrado');
-        else window.mostrarToast(erro.message, 'erro');
+        else {
+            window.mostrarToast(erro.message, 'erro');
+            window.resetarTimerTotem();
+        }
     } finally {
         window.isProcessing = false;
         if(window.operacoesAtivas) window.operacoesAtivas[cliente.cpf] = false;
         if(btn) btn.disabled = false;
-        if(span) span.innerText = 'Guardar para outra visita';
+        if(span) span.innerText = 'Registrar almoço e guardar desconto';
     }
 };
 
@@ -493,9 +501,10 @@ window.totemMostrarMensagem = (tipo) => {
         sucessoParaAvaliar = false; // Já estava resolvido, não incomodar
     } else if(tipo === 'aviso_caixa') { 
         if(ic) ic.innerHTML = `<i data-lucide="info" class="w-12 h-12"></i>`; 
-        if(ti) ti.innerText = "Desconto utilizado com sucesso! ✅"; 
-        if(te) te.innerHTML = `${nomeC}, você optou por usar seu desconto de R$ 50,00 agora. Por favor, informe o caixa para finalizar.`;
+        if(ti) ti.innerText = "Conclua o atendimento no caixa";
+        if(te) te.innerHTML = `${nomeC}, peça à nossa equipe para aplicar seu desconto de R$ 50,00. Esta escolha não registra um almoço nem finaliza o resgate no totem.`;
         tempo = 12000; 
+        sucessoParaAvaliar = false;
     } else if(tipo === 'sucesso_acumulo') { 
         if(ic) ic.innerHTML = `<i data-lucide="check" class="w-12 h-12"></i>`; 
         if(ti) ti.innerText = `Almoço registrado, ${nomeC}! 🍽️`; 
@@ -505,7 +514,7 @@ window.totemMostrarMensagem = (tipo) => {
         if (faltam > 0) {
             msgExtra = `Faltam apenas ${faltam} para ganhar seu desconto de R$ 50,00.`;
         } else {
-            msgExtra = 'Você já acumulou 10 almoços e ganhou seu desconto!';
+            msgExtra = 'Seu desconto de R$ 50,00 continua disponível para uma próxima visita.';
         }
         te.innerHTML = `Você já acumulou <strong>${almoços}</strong> almoço(s). ${msgExtra}`;
         tempo = 8000;

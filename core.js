@@ -292,7 +292,8 @@ window.diasDesdeUltimaVisita = (c) => {
 };
 
 window.limitarHistorico = (h) => { 
-    // Ampliado de 50 para 100 devido à funcionalidade de mesclagem (pode gerar arrays maiores subitamente)
-    return h && h.length > 100 ? h.slice(-100) : (h||[]); 
+    // O histórico compõe o extrato e os créditos ainda não resgatados.
+    // Cortá-lo apaga a prova de almoços quando o cliente segue acumulando.
+    return h || [];
 };
 
