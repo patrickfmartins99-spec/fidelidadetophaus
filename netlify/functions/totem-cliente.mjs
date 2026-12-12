@@ -107,7 +107,7 @@ async function enfileirarAviso(db, unidade, cliente) {
       .replace(/\[Nome\]/g, primeiroNome).replace(/\[Acumulados\]/g, quantidade);
     tipo = 'premio';
   } else if (quantidade > 10) {
-    texto = `Oi, *${primeiroNome}*! Seu almoço de hoje foi registrado. Você tem *${quantidade} almoços* acumulados, e seu desconto de *R$ 50* ficou guardado para a próxima visita. Até breve! 🍽️`;
+    texto = `Oi, *${primeiroNome}*! Que bom receber você aqui hoje 😊\nSeu almoço foi registrado, e você já soma *${quantidade} almoços*. Seu desconto de *R$ 50* continua disponível e ficou guardado para a próxima visita.\nAté logo! 🍽️`;
     tipo = 'acumulo';
   } else {
     const faltam = 10 - quantidade;

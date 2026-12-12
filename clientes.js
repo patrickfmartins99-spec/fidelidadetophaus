@@ -1010,8 +1010,8 @@ window.registrarAlmocoAtrasado = () => {
             const dataAnterior = dataFormatada !== new Date().toLocaleDateString('pt-BR');
             const explicacao = dataAnterior
                 ? qtd === 1
-                    ? `O almoço de *${dataFormatada}* já foi incluído no seu cadastro.`
-                    : `Os *${qtd} almoços* de *${dataFormatada}* já foram incluídos no seu cadastro.`
+                    ? `Identificamos que seu almoço de *${dataFormatada}* não tinha sido contabilizado. Já corrigimos o registro.`
+                    : `Identificamos que *${qtd} almoços* de *${dataFormatada}* não tinham sido contabilizados. Já corrigimos o registro.`
                 : `Registramos *${qtd} almoço${qtd === 1 ? '' : 's'} extra${qtd === 1 ? '' : 's'}* de hoje no seu cadastro.`;
             const msg = `Oi, *${primeiroNome}*! ${explicacao} Seu saldo agora é de *${gravado.almocos} almoços*.${gravado.almocos >= 10 ? ' Seu desconto de *R$ 50* continua disponível.' : ''} 🍽️`;
             Promise.resolve().then(() => window.enviarParaFilaRobo(c.cpf, gravado.telefone, msg)).then(enfileirado => {

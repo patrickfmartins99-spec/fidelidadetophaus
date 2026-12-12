@@ -68,8 +68,9 @@ for (const unidade of ['navegantes', 'picarras']) {
     contexto.window.enviarParaFilaRobo = (_cpf, _telefone, texto) => { textoCaixa = texto; };
     contexto.window.checarEAvisarAlmoco({ ...cliente, almocos: 13 });
     assert.equal(textoCaixa, textoTotem);
-    assert.match(textoCaixa, /13 almoços\* acumulados/);
-    assert.match(textoCaixa, /desconto de \*R\$ 50\* ficou guardado para a próxima visita/);
+    assert.match(textoCaixa, /Que bom receber você aqui hoje/);
+    assert.match(textoCaixa, /13 almoços/);
+    assert.match(textoCaixa, /desconto de \*R\$ 50\* continua disponível e ficou guardado para a próxima visita/);
   });
 }
 
@@ -124,7 +125,7 @@ for (const unidade of ['navegantes', 'picarras']) {
     assert.equal(resposta.almocos, 11);
     assert.equal(remoto.historico.length, 11);
     assert.equal(resposta.avisoEnfileirado, true);
-    assert.match(aviso.texto, /11 almoços\* acumulados/);
+    assert.match(aviso.texto, /11 almoços/);
     assert.match(aviso.texto, /ficou guardado para a próxima visita/);
     assert.equal(aviso.status, 'pendente');
   });
