@@ -1008,7 +1008,11 @@ window.registrarAlmocoAtrasado = () => {
         if(window.enviarParaFilaRobo) {
             const primeiroNome = String(gravado.nome || '').trim().split(/\s+/)[0] || 'Cliente';
             const rotulo = qtd === 1 ? '1 almoço' : `${qtd} almoços`;
-            const msg = `Oi, *${primeiroNome}*! Fizemos um ajuste no seu histórico do Top Haus Fidelidade: incluímos *${rotulo}* referente${qtd === 1 ? '' : 's'} ao dia *${dataFormatada}*.\nSeu saldo atualizado é de *${gravado.almocos} almoços*. ${gravado.almocos >= 10 ? 'Seu desconto de *R$ 50* está disponível para uma próxima visita.' : ''}\nSe tiver alguma dúvida sobre esse ajuste, nossa equipe pode ajudar. 🍽️`;
+            const dataAnterior = dataFormatada !== new Date().toLocaleDateString('pt-BR');
+            const explicacao = dataAnterior
+                ? `Identificamos que ${qtd === 1 ? 'o almoço' : `${qtd} almoços`} do dia *${dataFormatada}* ${qtd === 1 ? 'não havia sido contabilizado' : 'não haviam sido contabilizados'}. Não se preocupe: já corrigimos o registro e acrescentamos *${rotulo}* ao seu saldo.`
+                : `Nossa equipe registrou *${rotulo} extra${qtd === 1 ? '' : 's'}* referente${qtd === 1 ? '' : 's'} a hoje (*${dataFormatada}*).`;
+            const msg = `Oi, *${primeiroNome}*! Uma atualização sobre seu Top Haus Fidelidade 😊\n${explicacao}\nSeu saldo atualizado é de *${gravado.almocos} almoços*.${gravado.almocos >= 10 ? ' Seu desconto de *R$ 50* está disponível para uma próxima visita.' : ''}\nSe tiver alguma dúvida, nossa equipe está à disposição. 🍽️`;
             Promise.resolve().then(() => window.enviarParaFilaRobo(c.cpf, gravado.telefone, msg)).then(enfileirado => {
                 if(enfileirado === false) window.mostrarToast('Almoço salvo, mas o aviso pelo WhatsApp não entrou na fila.', 'erro');
             }).catch(() => {

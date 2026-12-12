@@ -76,11 +76,33 @@ test('almoço extra informa a data corrigida e o saldo persistido', async () => 
   assert.equal(ambiente.remoto().almocos, 13);
   assert.equal(ambiente.remoto().historico.length, 13);
   assert.equal(ambiente.remoto().historicoAtrasados.length, 1);
-  const aviso = ambiente.eventos.find(item => item.includes('Fizemos um ajuste'));
+  const aviso = ambiente.eventos.find(item => item.includes('Identificamos que'));
   assert.ok(aviso, JSON.stringify(ambiente.eventos));
   assert.match(aviso, /2 almoços.*20\/11\/2026/s);
   assert.match(aviso, /13 almoços/);
-  assert.match(aviso, /dúvida sobre esse ajuste/);
+  assert.match(aviso, /não haviam sido contabilizados/);
+  assert.match(aviso, /Não se preocupe: já corrigimos/);
+});
+
+test('almoço extra de hoje não afirma que houve falha anterior', async () => {
+  const ambiente = montar({ cpf: '123', nome: 'Ana Silva', telefone: '47999999999',
+    almocos: 10, historico: Array(10).fill('01/11/2026 às 12:00'), premiosResgatados: 0 });
+  ambiente.window.validarCPFReal = () => true;
+  ambiente.window.cargoLogado = 'gerente';
+  ambiente.window.usuarioLogado = { email: 'gerente@exemplo.com' };
+  ambiente.elemento('atrasado-cpf').value = '123';
+  ambiente.elemento('atrasado-data').value = new Date().toLocaleDateString('sv-SE');
+  ambiente.elemento('atrasado-qtd').value = '1';
+  ambiente.window.enviarParaFilaRobo = async (_cpf, _telefone, texto) => {
+    ambiente.eventos.push(texto);
+    return true;
+  };
+  ambiente.window.registrarAlmocoAtrasado();
+  await aguardar();
+  const aviso = ambiente.eventos.find(item => item.includes('almoço extra'));
+  assert.ok(aviso, JSON.stringify(ambiente.eventos));
+  assert.doesNotMatch(aviso, /não havia sido contabilizado/);
+  assert.match(aviso, /11 almoços/);
 });
 
 test('mesclagem preserva almoço concorrente e não transfere duas vezes', async () => {
