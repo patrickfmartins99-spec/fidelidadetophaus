@@ -1007,12 +1007,13 @@ window.registrarAlmocoAtrasado = () => {
         if(inp) inp.value = ''; 
         if(window.enviarParaFilaRobo) {
             const primeiroNome = String(gravado.nome || '').trim().split(/\s+/)[0] || 'Cliente';
-            const rotulo = qtd === 1 ? '1 almoço' : `${qtd} almoços`;
             const dataAnterior = dataFormatada !== new Date().toLocaleDateString('pt-BR');
             const explicacao = dataAnterior
-                ? `Identificamos que ${qtd === 1 ? 'o almoço' : `${qtd} almoços`} do dia *${dataFormatada}* ${qtd === 1 ? 'não havia sido contabilizado' : 'não haviam sido contabilizados'}. Não se preocupe: já corrigimos o registro e acrescentamos *${rotulo}* ao seu saldo.`
-                : `Nossa equipe registrou *${rotulo} extra${qtd === 1 ? '' : 's'}* referente${qtd === 1 ? '' : 's'} a hoje (*${dataFormatada}*).`;
-            const msg = `Oi, *${primeiroNome}*! Uma atualização sobre seu Top Haus Fidelidade 😊\n${explicacao}\nSeu saldo atualizado é de *${gravado.almocos} almoços*.${gravado.almocos >= 10 ? ' Seu desconto de *R$ 50* está disponível para uma próxima visita.' : ''}\nSe tiver alguma dúvida, nossa equipe está à disposição. 🍽️`;
+                ? qtd === 1
+                    ? `Identificamos que seu almoço de *${dataFormatada}* não tinha sido contabilizado. Já corrigimos o registro.`
+                    : `Identificamos que *${qtd} almoços* de *${dataFormatada}* não tinham sido contabilizados. Já corrigimos o registro.`
+                : `Registramos *${qtd} almoço${qtd === 1 ? '' : 's'} extra${qtd === 1 ? '' : 's'}* de hoje no seu cadastro.`;
+            const msg = `Oi, *${primeiroNome}*! ${explicacao} Seu saldo agora é de *${gravado.almocos} almoços*.${gravado.almocos >= 10 ? ' Seu desconto de *R$ 50* continua disponível.' : ''} 🍽️`;
             Promise.resolve().then(() => window.enviarParaFilaRobo(c.cpf, gravado.telefone, msg)).then(enfileirado => {
                 if(enfileirado === false) window.mostrarToast('Almoço salvo, mas o aviso pelo WhatsApp não entrou na fila.', 'erro');
             }).catch(() => {

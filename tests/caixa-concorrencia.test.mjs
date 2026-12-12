@@ -76,12 +76,13 @@ test('almoço extra informa a data corrigida e o saldo persistido', async () => 
   assert.equal(ambiente.remoto().almocos, 13);
   assert.equal(ambiente.remoto().historico.length, 13);
   assert.equal(ambiente.remoto().historicoAtrasados.length, 1);
-  const aviso = ambiente.eventos.find(item => item.includes('Identificamos que'));
+  const aviso = ambiente.eventos.find(item => item.includes('não tinham sido contabilizados'));
   assert.ok(aviso, JSON.stringify(ambiente.eventos));
   assert.match(aviso, /2 almoços.*20\/11\/2026/s);
   assert.match(aviso, /13 almoços/);
-  assert.match(aviso, /não haviam sido contabilizados/);
-  assert.match(aviso, /Não se preocupe: já corrigimos/);
+  assert.match(aviso, /desconto de \*R\$ 50\* continua disponível/);
+  assert.match(aviso, /Já corrigimos o registro/);
+  assert.ok(aviso.length < 290);
 });
 
 test('almoço extra de hoje não afirma que houve falha anterior', async () => {

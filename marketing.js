@@ -38,7 +38,7 @@ window.checarEAvisarAlmoco = (c) => {
             enfileirado === false ? false : window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES+`/${c.cpf}/notificadoPremio`), true));
     } else if (c.almocos > 10) {
         const primeiroNome = (c.nome || '').trim().split(/\s+/)[0] || 'Cliente';
-        const msg = `Oi, *${primeiroNome}*! Foi bom receber você hoje 😊\nSeu almoço foi registrado e agora você tem *${c.almocos} almoços no saldo* do Top Haus Fidelidade. Seu desconto de *R$ 50* continua disponível; você pode guardá-lo para outra visita e seguir acumulando.\nObrigado por almoçar com a gente! 🍽️`;
+        const msg = `Oi, *${primeiroNome}*! Que bom receber você aqui hoje 😊\nSeu almoço foi registrado, e você já soma *${c.almocos} almoços*. Seu desconto de *R$ 50* continua disponível e ficou guardado para a próxima visita.\nAté logo! 🍽️`;
         return window.enviarParaFilaRobo(c.cpf, c.telefone, msg);
     }
     return Promise.resolve(false);
