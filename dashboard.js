@@ -631,10 +631,24 @@ window.salvarSimulacaoAlmocos = (event) => {
         btn.innerText = 'Salvando...';
     }
 
-    window.clienteSimulacaoAtual.almocos = parseInt(document.getElementById('sim-input-almocos').value) || 0;
-    window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + window.clienteSimulacaoAtual.cpf), window.clienteSimulacaoAtual).then(() => { 
+    const cpf = window.clienteSimulacaoAtual.cpf;
+    const saldoExibido = Number(window.clienteSimulacaoAtual.almocos || 0);
+    const novoSaldo = Number(document.getElementById('sim-input-almocos').value);
+    if(!Number.isSafeInteger(novoSaldo) || novoSaldo < 0) {
+        window.mostrarToast('Informe um saldo válido.', 'erro');
+        if(btn) { btn.disabled = false; btn.innerText = textoOriginal; }
+        return;
+    }
+    window.transacionarCliente(cpf, atual => {
+        if(!atual || Number(atual.almocos || 0) !== saldoExibido) return;
+        atual.almocos = novoSaldo;
+        return atual;
+    }).then(resultado => {
+        if(!resultado.committed) throw new Error('O saldo mudou em outro aparelho. Atualize a ficha antes de simular.');
         window.mostrarToast("Cliente atualizado com sucesso."); 
         if(window.fecharModal) window.fecharModal('modal-simulacao'); 
+    }).catch(erro => {
+        window.mostrarToast(erro.message || 'Não foi possível atualizar o cliente.', 'erro');
     }).finally(() => {
         if(btn) {
             btn.disabled = false;
@@ -659,15 +673,21 @@ window.simularAniversarioHoje = (event) => {
     const dia = String(hoje.getDate()).padStart(2, '0'); 
     const mes = String(hoje.getMonth() + 1).padStart(2, '0');
     
-    window.clienteSimulacaoAtual.nascimento = `${hoje.getFullYear() - 30}-${mes}-${dia}`;
-    window.clienteSimulacaoAtual.aniversarioResgatadoAno = null;
-    if(window.clienteSimulacaoAtual.historicoAniversarios) {
-        window.clienteSimulacaoAtual.historicoAniversarios = window.clienteSimulacaoAtual.historicoAniversarios.filter(h => h.ano !== hoje.getFullYear());
-    }
-    
-    window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + window.clienteSimulacaoAtual.cpf), window.clienteSimulacaoAtual).then(() => { 
+    const cpf = window.clienteSimulacaoAtual.cpf;
+    window.transacionarCliente(cpf, atual => {
+        if(!atual || atual.arquivado) return;
+        atual.nascimento = `${hoje.getFullYear() - 30}-${mes}-${dia}`;
+        atual.aniversarioResgatadoAno = null;
+        if(atual.historicoAniversarios) {
+            atual.historicoAniversarios = Object.values(atual.historicoAniversarios).filter(h => h.ano !== hoje.getFullYear());
+        }
+        return atual;
+    }).then(resultado => {
+        if(!resultado.committed) throw new Error('Cliente indisponível para simulação.');
         window.mostrarToast("Cliente atualizado com sucesso."); 
         if(window.fecharModal) window.fecharModal('modal-simulacao'); 
+    }).catch(erro => {
+        window.mostrarToast(erro.message || 'Não foi possível atualizar o cliente.', 'erro');
     }).finally(() => {
         if(btn) {
             btn.disabled = false;
@@ -688,12 +708,14 @@ window.simularInatividade = (event) => {
         btn.innerHTML = 'Atualizando...';
     }
 
-    window.clienteSimulacaoAtual.ultimaVisitaTimestamp = Date.now() - (16 * 24 * 60 * 60 * 1000); 
-    window.clienteSimulacaoAtual.notificadoInativoData = null;
-    
-    window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + window.clienteSimulacaoAtual.cpf), window.clienteSimulacaoAtual).then(() => { 
+    window.firebaseUpdate(window.firebaseRef(window.db, window.PATH_CLIENTES + '/' + window.clienteSimulacaoAtual.cpf), {
+        ultimaVisitaTimestamp: Date.now() - (16 * 24 * 60 * 60 * 1000),
+        notificadoInativoData: null
+    }).then(() => {
         window.mostrarToast("Cliente atualizado com sucesso."); 
         if(window.fecharModal) window.fecharModal('modal-simulacao'); 
+    }).catch(erro => {
+        window.mostrarToast(erro.message || 'Não foi possível atualizar o cliente.', 'erro');
     }).finally(() => {
         if(btn) {
             btn.disabled = false;

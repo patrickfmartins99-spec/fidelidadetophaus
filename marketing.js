@@ -5,13 +5,13 @@
 // CORE DO ROBÔ DE MARKETING: ENVIAR PARA A FILA FIREBASE (MULTIUNIDADE)
 // ==========================================================================
 window.enviarParaFilaRobo = (cpf, telefone, textoMensagem) => {
-    if(!telefone || !textoMensagem) return;
+    if(!telefone || !textoMensagem) return Promise.resolve(false);
     const telLimpo = telefone.toString().replace(/\D/g, '');
-    if(telLimpo.length < 10) return; 
+    if(telLimpo.length < 10) return Promise.resolve(false);
     
     const pathFila = window.obterCaminhoUnidade ? window.obterCaminhoUnidade('fila_mensagens') : 'fila_mensagens';
 
-    window.firebasePush(window.firebaseRef(window.db, pathFila), {
+    return window.firebasePush(window.firebaseRef(window.db, pathFila), {
         cpf: cpf,
         telefone: telLimpo,
         texto: textoMensagem,
@@ -20,6 +20,7 @@ window.enviarParaFilaRobo = (cpf, telefone, textoMensagem) => {
         origem: 'painel'
     }).then(() => {
         console.log("Ordem despachada para o Robô Node.js da unidade.");
+        return true;
     });
 };
 
@@ -29,13 +30,18 @@ window.checarEAvisarAlmoco = (c) => {
         const primeiroNome = (c.nome || '').trim().split(/\s+/)[0] || 'Cliente';
         const progresso = faltam === 1 ? 'Falta *1 almoço*' : `Faltam *${faltam} almoços*`;
         const msg = `Oi, *${primeiroNome}*! Que bom receber você hoje 😊\nSeu almoço já foi registrado no Top Haus Fidelidade. Você já soma *${c.almocos} de 10 almoços*. ${progresso} para liberar *R$ 50 de desconto* para uma próxima visita.\nAté logo! 🍽️`;
-        window.enviarParaFilaRobo(c.cpf, c.telefone, msg);
+        return window.enviarParaFilaRobo(c.cpf, c.telefone, msg);
     } else if (c.almocos === 10) {
         const txtPremio = window.msgsMarketing.premio || "Parabéns [Nome]! Você completou 10 almoços. Na sua próxima visita você poderá utilizar um desconto de R$ 50,00.";
         const msg = txtPremio.replace(/\[Nome\]/g, (c.nome||'').split(' ')[0]).replace(/\[Acumulados\]/g, c.almocos);
-        window.enviarParaFilaRobo(c.cpf, c.telefone, msg);
-        window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES+`/${c.cpf}/notificadoPremio`), true);
+        return Promise.resolve(window.enviarParaFilaRobo(c.cpf, c.telefone, msg)).then(enfileirado =>
+            enfileirado === false ? false : window.firebaseSet(window.firebaseRef(window.db, window.PATH_CLIENTES+`/${c.cpf}/notificadoPremio`), true));
+    } else if (c.almocos > 10) {
+        const primeiroNome = (c.nome || '').trim().split(/\s+/)[0] || 'Cliente';
+        const msg = `Oi, *${primeiroNome}*! Foi bom receber você hoje 😊\nSeu almoço foi registrado e agora você tem *${c.almocos} almoços no saldo* do Top Haus Fidelidade. Seu desconto de *R$ 50* continua disponível; você pode guardá-lo para outra visita e seguir acumulando.\nObrigado por almoçar com a gente! 🍽️`;
+        return window.enviarParaFilaRobo(c.cpf, c.telefone, msg);
     }
+    return Promise.resolve(false);
 };
 
 // ==========================================================================
