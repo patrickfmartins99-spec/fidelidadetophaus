@@ -107,7 +107,7 @@ async function enfileirarAviso(db, unidade, cliente) {
       .replace(/\[Nome\]/g, primeiroNome).replace(/\[Acumulados\]/g, quantidade);
     tipo = 'premio';
   } else if (quantidade > 10) {
-    texto = `Oi, *${primeiroNome}*! Foi bom receber você hoje 😊\nSeu almoço foi registrado e agora você tem *${quantidade} almoços no saldo* do Top Haus Fidelidade. Seu desconto de *R$ 50* continua disponível; você pode guardá-lo para outra visita e seguir acumulando.\nObrigado por almoçar com a gente! 🍽️`;
+    texto = `Oi, *${primeiroNome}*! Seu almoço de hoje foi registrado. Você tem *${quantidade} almoços* acumulados, e seu desconto de *R$ 50* ficou guardado para a próxima visita. Até breve! 🍽️`;
     tipo = 'acumulo';
   } else {
     const faltam = 10 - quantidade;
